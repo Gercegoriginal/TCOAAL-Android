@@ -2,7 +2,10 @@ package com.gpvkr.tcoaal;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
@@ -18,7 +21,10 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.CheckBox;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -26,31 +32,36 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.util.zip.Deflater;
-import java.util.zip.GZIPInputStream;
-import java.util.zip.GZIPOutputStream;
-import java.security.MessageDigest;
-import java.util.zip.Inflater;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.zip.Deflater;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
+import java.util.zip.Inflater;
 
 public class GameActivity extends Activity {
     private static final String VIRTUAL_HOST = "tcoaal.local";
     private WebView webView;
     private File gameDir, logFile;
+    private SharedPreferences prefs;
     private FrameLayout overlayLayer;
-    private boolean overlayVisible = true;
+    private float baseAlpha = 0.7f;
+    private int cBtnBg, cBtnStroke, cAccentBg, cAccentStroke, cText;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         hideSystemUi();
+        prefs = getSharedPreferences("tcoaal", MODE_PRIVATE);
+        applyTheme();
+
         String ext = getIntent().getStringExtra("gameDir");
         gameDir = (ext != null && !ext.isEmpty()) ? new File(ext) : new File(getFilesDir(), "game");
         logFile = new File(getFilesDir(), "crash_log.txt");
@@ -99,13 +110,14 @@ public class GameActivity extends Activity {
                     }
                     File target = new File(gameDir, path);
                     if (!target.exists() || !target.isFile()) {
-                        appendLog("[404] " + path);
                         return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", h,
                                 new ByteArrayInputStream(new byte[0]));
                     }
                     if ("index.html".equals(path)) {
                         String html = readUtf8(target);
-                        String inj = "<script src=\"/__android_shim.js\"></script>";
+                        boolean engTitle = prefs.getBoolean("eng_title", true);
+                        String inj = "<script>window.__TCOAAL_ENG_TITLE__=" + engTitle
+                                + ";</script><script src=\"/__android_shim.js\"></script>";
                         html = html.contains("<head>") ? html.replaceFirst("<head>", "<head>\n" + inj) : inj + html;
                         return new WebResourceResponse("text/html", "UTF-8", 200, "OK", h,
                                 new ByteArrayInputStream(html.getBytes(StandardCharsets.UTF_8)));
@@ -122,70 +134,160 @@ public class GameActivity extends Activity {
 
         root.addView(webView, new FrameLayout.LayoutParams(-1, -1));
         overlayLayer = new FrameLayout(this);
-        buildOverlay(overlayLayer);
+        rebuildOverlay();
         root.addView(overlayLayer, new FrameLayout.LayoutParams(-1, -1));
 
-        TextView toggleBtn = makeBtn("PAD", 0x55FFFFFF);
-        toggleBtn.setOnClickListener(v -> {
-            overlayVisible = !overlayVisible;
-            overlayLayer.setVisibility(overlayVisible ? View.VISIBLE : View.GONE);
-        });
-        FrameLayout.LayoutParams tLp = new FrameLayout.LayoutParams(dp(44), dp(32));
-        tLp.gravity = Gravity.TOP | Gravity.END;
-        tLp.setMargins(0, dp(10), dp(12), 0);
-        root.addView(toggleBtn, tLp);
-        TextView exitBtn = makeBtn("X", 0x55AA2233);
-        exitBtn.setOnClickListener(v -> finish());
-        FrameLayout.LayoutParams eLp = new FrameLayout.LayoutParams(dp(36), dp(32));
-        eLp.gravity = Gravity.TOP | Gravity.END;
-        eLp.setMargins(0, dp(10), dp(64), 0);
-        root.addView(exitBtn, eLp);
+        TextView menuBtn = makeBtn("⚙", false);
+        menuBtn.setTextSize(16);
+        menuBtn.setAlpha(0.55f);
+        menuBtn.setOnClickListener(v -> showGameMenu());
+        FrameLayout.LayoutParams mLp = new FrameLayout.LayoutParams(dp(38), dp(38));
+        mLp.gravity = Gravity.TOP | Gravity.END;
+        mLp.setMargins(0, dp(10), dp(12), 0);
+        root.addView(menuBtn, mLp);
 
         setContentView(root);
         webView.loadUrl("https://" + VIRTUAL_HOST + "/index.html");
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    private void buildOverlay(FrameLayout layer) {
-        int s = dp(52), gap = dp(6), bx = dp(22), by = dp(22);
-        addKey(layer, "▲", "ArrowUp", "ArrowUp", 38, Gravity.BOTTOM | Gravity.START, bx + s + gap, by + (s + gap) * 2, s);
-        addKey(layer, "▼", "ArrowDown", "ArrowDown", 40, Gravity.BOTTOM | Gravity.START, bx + s + gap, by, s);
-        addKey(layer, "◀", "ArrowLeft", "ArrowLeft", 37, Gravity.BOTTOM | Gravity.START, bx, by + s + gap, s);
-        addKey(layer, "▶", "ArrowRight", "ArrowRight", 39, Gravity.BOTTOM | Gravity.START, bx + (s + gap) * 2, by + s + gap, s);
-        addKey(layer, "OK", "z", "KeyZ", 90, Gravity.BOTTOM | Gravity.END, dp(22), dp(22), dp(62));
-        addKey(layer, "ESC", "Escape", "Escape", 27, Gravity.BOTTOM | Gravity.END, dp(96), dp(22), dp(54));
-        addKey(layer, "RUN", "Shift", "ShiftLeft", 16, Gravity.BOTTOM | Gravity.END, dp(22), dp(96), dp(54));
+    private void applyTheme() {
+        if ("duo".equals(prefs.getString("theme", "crimson"))) {
+            cBtnBg = 0xCC12121A; cBtnStroke = 0xAA7CE69B;
+            cAccentBg = 0xCC2A1422; cAccentStroke = 0xFFE86FA3;
+            cText = 0xFFF2EEF6;
+        } else {
+            cBtnBg = 0xCC140F11; cBtnStroke = 0x99A63A46;
+            cAccentBg = 0xCC2C1016; cAccentStroke = 0xFFD93848;
+            cText = 0xFFF4ECEB;
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private void addKey(FrameLayout layer, String label, String key, String code, int kc, int grav, int mx, int my, int size) {
-        TextView btn = makeBtn(label, 0x5522222A);
+    private void rebuildOverlay() {
+        overlayLayer.removeAllViews();
+        boolean enabled = prefs.getBoolean("overlay_enabled", true);
+        overlayLayer.setVisibility(enabled ? View.VISIBLE : View.GONE);
+
+        float scale = prefs.getInt("overlay_scale", 100) / 100f;
+        baseAlpha = prefs.getInt("overlay_alpha", 70) / 100f;
+
+        int s = Math.round(dp(50) * scale);
+        int gap = Math.round(dp(5) * scale);
+        int bx = dp(18), by = dp(18);
+
+        addKey("▲", "ArrowUp", "ArrowUp", 38, Gravity.BOTTOM | Gravity.START, bx + s + gap, by + (s + gap) * 2, s, false);
+        addKey("▼", "ArrowDown", "ArrowDown", 40, Gravity.BOTTOM | Gravity.START, bx + s + gap, by, s, false);
+        addKey("◀", "ArrowLeft", "ArrowLeft", 37, Gravity.BOTTOM | Gravity.START, bx, by + s + gap, s, false);
+        addKey("▶", "ArrowRight", "ArrowRight", 39, Gravity.BOTTOM | Gravity.START, bx + (s + gap) * 2, by + s + gap, s, false);
+
+        int okS = Math.round(dp(62) * scale);
+        int subS = Math.round(dp(50) * scale);
+        addKey("OK", "z", "KeyZ", 90, Gravity.BOTTOM | Gravity.END, dp(18), dp(18), okS, true);
+        addKey("ESC", "Escape", "Escape", 27, Gravity.BOTTOM | Gravity.END, dp(18) + okS + dp(12), dp(22), subS, false);
+        addKey("RUN", "Shift", "ShiftLeft", 16, Gravity.BOTTOM | Gravity.END, dp(22), dp(18) + okS + dp(12), subS, false);
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private void addKey(String label, String key, String code, int kc, int grav, int mx, int my, int size, boolean accent) {
+        TextView btn = makeBtn(label, accent);
+        btn.setAlpha(baseAlpha);
         btn.setOnTouchListener((v, ev) -> {
             int act = ev.getActionMasked();
-            if (act == MotionEvent.ACTION_DOWN) { v.setAlpha(1f); sendKey(key, code, kc, true); return true; }
-            if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) { v.setAlpha(0.65f); sendKey(key, code, kc, false); return true; }
+            if (act == MotionEvent.ACTION_DOWN) {
+                v.setAlpha(1f);
+                v.setScaleX(0.93f); v.setScaleY(0.93f);
+                sendKey(key, code, kc, true);
+                return true;
+            }
+            if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                v.setAlpha(baseAlpha);
+                v.setScaleX(1f); v.setScaleY(1f);
+                sendKey(key, code, kc, false);
+                return true;
+            }
             return false;
         });
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size);
         lp.gravity = grav;
         if ((grav & Gravity.END) == Gravity.END) lp.setMargins(0, 0, mx, my);
         else lp.setMargins(mx, 0, 0, my);
-        layer.addView(btn, lp);
+        overlayLayer.addView(btn, lp);
     }
 
-    private TextView makeBtn(String text, int bgColor) {
+    private TextView makeBtn(String text, boolean accent) {
         TextView tv = new TextView(this);
         tv.setText(text);
-        tv.setTextColor(Color.WHITE);
+        tv.setTextColor(cText);
         tv.setTextSize(13);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setGravity(Gravity.CENTER);
-        tv.setAlpha(0.65f);
         GradientDrawable gd = new GradientDrawable();
-        gd.setColor(bgColor);
+        gd.setColor(accent ? cAccentBg : cBtnBg);
         gd.setCornerRadius(dp(12));
-        gd.setStroke(dp(1), 0x88FFFFFF);
+        gd.setStroke(dp(1) + 1, accent ? cAccentStroke : cBtnStroke);
         tv.setBackground(gd);
         return tv;
+    }
+
+    private void showGameMenu() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(14), dp(20), dp(8));
+
+        CheckBox cbShow = new CheckBox(this);
+        cbShow.setText("Показывать сенсорные кнопки");
+        cbShow.setChecked(prefs.getBoolean("overlay_enabled", true));
+        box.addView(cbShow);
+
+        int initScale = prefs.getInt("overlay_scale", 100);
+        TextView lblScale = new TextView(this);
+        lblScale.setText("Размер кнопок: " + initScale + "%");
+        lblScale.setPadding(0, dp(8), 0, 0);
+        box.addView(lblScale);
+
+        SeekBar sbScale = new SeekBar(this);
+        sbScale.setMax(60);
+        sbScale.setProgress(Math.max(0, Math.min(60, initScale - 70)));
+        sbScale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean u) { lblScale.setText("Размер кнопок: " + (70 + p) + "%"); }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        });
+        box.addView(sbScale);
+
+        int initAlpha = prefs.getInt("overlay_alpha", 70);
+        TextView lblAlpha = new TextView(this);
+        lblAlpha.setText("Прозрачность: " + initAlpha + "%");
+        lblAlpha.setPadding(0, dp(8), 0, 0);
+        box.addView(lblAlpha);
+
+        SeekBar sbAlpha = new SeekBar(this);
+        sbAlpha.setMax(75);
+        sbAlpha.setProgress(Math.max(0, Math.min(75, initAlpha - 25)));
+        sbAlpha.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean u) { lblAlpha.setText("Прозрачность: " + (25 + p) + "%"); }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        });
+        box.addView(sbAlpha);
+
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("Меню управления")
+                .setView(box)
+                .setPositiveButton("Применить", (d, w) -> {
+                    prefs.edit()
+                            .putBoolean("overlay_enabled", cbShow.isChecked())
+                            .putInt("overlay_scale", 70 + sbScale.getProgress())
+                            .putInt("overlay_alpha", 25 + sbAlpha.getProgress())
+                            .apply();
+                    rebuildOverlay();
+                    hideSystemUi();
+                })
+                .setNeutralButton("В лаунчер", (d, w) -> finish())
+                .setNegativeButton("Отмена", (d, w) -> hideSystemUi())
+                .create();
+        dlg.setOnDismissListener(d -> hideSystemUi());
+        dlg.show();
     }
 
     private void sendKey(String key, String code, int kc, boolean down) {
@@ -281,7 +383,6 @@ public class GameActivity extends Activity {
             try (FileOutputStream fos = new FileOutputStream(f)) { fos.write(Base64.decode(b64, Base64.DEFAULT)); }
             catch (Exception e) { appendLog("[WRITE64] " + p + ": " + e.getMessage()); }
         }
-        
         @JavascriptInterface public String zlibProcess(String mode, String b64) {
             try {
                 byte[] in = Base64.decode(b64, Base64.DEFAULT);
@@ -290,13 +391,10 @@ public class GameActivity extends Activity {
                 boolean isGzip = in.length >= 2 && (in[0] & 0xFF) == 0x1f && (in[1] & 0xFF) == 0x8b;
                 if ("gunzip".equals(mode) || ("unzip".equals(mode) && isGzip)) {
                     try (GZIPInputStream gis = new GZIPInputStream(new ByteArrayInputStream(in))) {
-                        int n;
-                        while ((n = gis.read(buf)) > 0) out.write(buf, 0, n);
+                        int n; while ((n = gis.read(buf)) > 0) out.write(buf, 0, n);
                     }
                 } else if ("gzip".equals(mode)) {
-                    try (GZIPOutputStream gos = new GZIPOutputStream(out)) {
-                        gos.write(in);
-                    }
+                    try (GZIPOutputStream gos = new GZIPOutputStream(out)) { gos.write(in); }
                 } else if ("inflate".equals(mode) || "inflateRaw".equals(mode) || "unzip".equals(mode)) {
                     Inflater inf = new Inflater("inflateRaw".equals(mode));
                     inf.setInput(in);
@@ -323,8 +421,6 @@ public class GameActivity extends Activity {
                 return null;
             }
         }
-
-        
         @JavascriptInterface public String cryptoHash(String alg, String b64) {
             try {
                 String a = alg == null ? "SHA-256" : alg.toUpperCase(Locale.US).replace("-", "");
@@ -333,14 +429,12 @@ public class GameActivity extends Activity {
                 else if ("SHA384".equals(a)) a = "SHA-384";
                 else if ("SHA512".equals(a)) a = "SHA-512";
                 MessageDigest md = MessageDigest.getInstance(a);
-                byte[] res = md.digest(Base64.decode(b64, Base64.DEFAULT));
-                return Base64.encodeToString(res, Base64.NO_WRAP);
+                return Base64.encodeToString(md.digest(Base64.decode(b64, Base64.DEFAULT)), Base64.NO_WRAP);
             } catch (Exception e) {
                 appendLog("[CRYPTO] " + alg + ": " + e.getMessage());
                 return null;
             }
         }
-
         @JavascriptInterface public void log(String msg) { appendLog(msg); }
         @JavascriptInterface public void exitGame() { runOnUiThread(GameActivity.this::finish); }
     }

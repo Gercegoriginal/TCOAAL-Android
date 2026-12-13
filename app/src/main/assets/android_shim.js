@@ -19,13 +19,7 @@
         origErr.apply(console, arguments);
     };
     const fsSeen = new Set();
-    function traceFs(op, p, res) {
-        const k = op + ':' + p;
-        if (fsSeen.size < 80 && !fsSeen.has(k)) {
-            fsSeen.add(k);
-            logErr('[FS] ' + op + '(' + p + ') -> ' + res);
-        }
-    }
+    function traceFs() {}
 
     function toBytes(input, enc) {
         if (input instanceof Uint8Array) return input;
@@ -169,14 +163,33 @@
         readFileSync: (p, opts) => {
             if (!B) throw new Error('Bridge unavailable');
             const enc = typeof opts === 'string' ? opts : (opts && opts.encoding);
-            if (enc && enc.toLowerCase().replace('-', '') === 'utf8') {
+            const isUtf8 = enc && enc.toLowerCase().replace('-', '') === 'utf8';
+            const isCld = String(p).toLowerCase().endsWith('.cld');
+            let rawBuf = null;
+            if (isUtf8 && !isCld) {
                 const res = B.readFileUtf8(String(p));
-                if (res === null) { traceFs('readUtf8_MISS', p, 'ENOENT'); throw new Error('ENOENT: ' + p); }
+                if (res === null) throw new Error('ENOENT: ' + p);
                 return res;
             }
             const b64 = B.readFileBase64(String(p));
-            if (b64 === null) { traceFs('readBin_MISS', p, 'ENOENT'); throw new Error('ENOENT: ' + p); }
-            return makeBuffer(toBytes(b64, 'base64'));
+            if (b64 === null) throw new Error('ENOENT: ' + p);
+            rawBuf = makeBuffer(toBytes(b64, 'base64'));
+            if (isCld && window.__TCOAAL_ENG_TITLE__ !== false) {
+                try {
+                    const str = rawBuf.toString('utf8');
+                    if (str.startsWith('LANGDATA')) {
+                        const obj = JSON.parse(str.slice(8));
+                        if (obj && obj.imgFiles) {
+                            for (const k of Object.keys(obj.imgFiles)) {
+                                if (k.startsWith('img/titles1/') || k.startsWith('img/titles2/')) delete obj.imgFiles[k];
+                            }
+                            const patched = 'LANGDATA' + JSON.stringify(obj);
+                            return isUtf8 ? patched : makeBuffer(toBytes(patched));
+                        }
+                    }
+                } catch (_) {}
+            }
+            return isUtf8 ? rawBuf.toString('utf8') : rawBuf;
         },
         writeFileSync: (p, data) => {
             if (!B) return;
@@ -369,6 +382,4 @@
                 ' win=' + window.innerWidth + 'x' + window.innerHeight + ' canvas=[' + cv + ']');
         } catch (e) { logErr('[STATE_ERR] ' + e.message); }
     }
-    setTimeout(() => dumpState('3s'), 3000);
-    setTimeout(() => dumpState('6s'), 6000);
 })();
