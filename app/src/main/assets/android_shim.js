@@ -1,0 +1,148 @@
+(function () {
+    'use strict';
+    if (window.__TCOAAL_SHIM_LOADED__) return;
+    window.__TCOAAL_SHIM_LOADED__ = true;
+
+    const B = window.TcoaalBridge;
+    function logErr(msg) { try { if (B) B.log(String(msg)); } catch (_) {} }
+
+    window.addEventListener('error', e => logErr('[ERR] ' + e.message + ' @ ' + e.filename + ':' + e.lineno));
+    window.addEventListener('unhandledrejection', e => logErr('[PROMISE] ' + (e.reason && e.reason.stack ? e.reason.stack : e.reason)));
+    const origErr = console.error.bind(console);
+    console.error = function () {
+        logErr('[CONSOLE] ' + Array.from(arguments).join(' '));
+        origErr.apply(console, arguments);
+    };
+
+    function toBytes(input, enc) {
+        if (input instanceof Uint8Array) return input;
+        if (input instanceof ArrayBuffer) return new Uint8Array(input);
+        if (Array.isArray(input)) return new Uint8Array(input);
+        if (typeof input === 'string') {
+            if (enc === 'base64') {
+                const bin = atob(input), out = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+                return out;
+            }
+            return new TextEncoder().encode(input);
+        }
+        return new Uint8Array(0);
+    }
+
+    function bytesToBase64(u8) {
+        let bin = '';
+        for (let i = 0; i < u8.length; i += 0x8000) {
+            bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+        }
+        return btoa(bin);
+    }
+
+    function makeBuffer(u8) {
+        const buf = (u8 instanceof Uint8Array) ? u8 : toBytes(u8);
+        buf.toString = function (enc, s, e) {
+            const sl = (s !== undefined || e !== undefined) ? buf.subarray(s || 0, e) : buf;
+            if (enc === 'base64') return bytesToBase64(sl);
+            if (enc === 'hex') return Array.from(sl, b => b.toString(16).padStart(2, '0')).join('');
+            return new TextDecoder('utf-8').decode(sl);
+        };
+        buf.slice = function (s, e) { return makeBuffer(Uint8Array.prototype.slice.call(buf, s, e)); };
+        return buf;
+    }
+
+    window.Buffer = {
+        from: (d, enc) => makeBuffer(toBytes(d, enc)),
+        alloc: n => makeBuffer(new Uint8Array(n)),
+        isBuffer: o => o instanceof Uint8Array,
+        concat: list => {
+            const out = new Uint8Array(list.reduce((a, b) => a + b.length, 0));
+            let off = 0;
+            for (const a of list) { out.set(a, off); off += a.length; }
+            return makeBuffer(out);
+        }
+    };
+
+    const pathMod = {
+        sep: '/',
+        join: function () { return Array.from(arguments).filter(Boolean).join('/').replace(/\/+/g, '/'); },
+        resolve: function () { const p = this.join.apply(this, arguments); return p.startsWith('/') ? p : '/' + p; },
+        dirname: p => { p = String(p || '').replace(/\/+$/, ''); const i = p.lastIndexOf('/'); return i <= 0 ? '/' : p.slice(0, i); },
+        basename: (p, ext) => {
+            p = String(p || '').replace(/\/+$/, '');
+            const b = p.slice(p.lastIndexOf('/') + 1);
+            return (ext && b.endsWith(ext)) ? b.slice(0, -ext.length) : b;
+        },
+        extname: function (p) { const b = this.basename(p), i = b.lastIndexOf('.'); return i > 0 ? b.slice(i) : ''; }
+    };
+
+    const fsMod = {
+        existsSync: p => B ? B.existsSync(String(p)) : false,
+        mkdirSync: p => { if (B) B.mkdirSync(String(p)); },
+        unlinkSync: p => { if (B) B.unlinkSync(String(p)); },
+        readdirSync: p => { if (!B) return []; try { return JSON.parse(B.readdirSync(String(p))); } catch (_) { return []; } },
+        statSync: p => {
+            const info = B ? JSON.parse(B.statSync(String(p))) : { isDir: false, isFile: false, size: 0 };
+            return { size: info.size, isDirectory: () => !!info.isDir, isFile: () => !!info.isFile };
+        },
+        readFileSync: (p, opts) => {
+            if (!B) throw new Error('Bridge unavailable');
+            const enc = typeof opts === 'string' ? opts : (opts && opts.encoding);
+            if (enc && enc.toLowerCase().replace('-', '') === 'utf8') {
+                const res = B.readFileUtf8(String(p));
+                if (res === null) throw new Error('ENOENT: ' + p);
+                return res;
+            }
+            const b64 = B.readFileBase64(String(p));
+            if (b64 === null) throw new Error('ENOENT: ' + p);
+            return makeBuffer(toBytes(b64, 'base64'));
+        },
+        writeFileSync: (p, data) => {
+            if (!B) return;
+            if (typeof data === 'string') B.writeFileUtf8(String(p), data);
+            else B.writeFileBase64(String(p), bytesToBase64(toBytes(data)));
+        }
+    };
+
+    const noop = () => {};
+    const nwWin = {
+        title: 'The Coffin of Andy and Leyley', x: 0, y: 0, width: 1280, height: 720, isFullscreen: true,
+        showDevTools: noop, enterFullscreen: noop, leaveFullscreen: noop, toggleFullscreen: noop,
+        setResizable: noop, resizeTo: noop, moveBy: noop, focus: noop, show: noop, on: noop, once: noop,
+        close: () => { if (B) B.exitGame(); }
+    };
+    const nwObj = {
+        Window: { get: () => nwWin },
+        App: { argv: [], dataPath: '/www/save', manifest: { window: { width: 1280, height: 720 } }, quit: () => { if (B) B.exitGame(); } },
+        Screen: { Init: noop, screens: [{ bounds: { width: 1280, height: 720 } }] }
+    };
+
+    window.nw = nwObj;
+    window.process = {
+        platform: 'linux', arch: 'arm64', env: {},
+        versions: { node: '12.18.0', nw: '0.44.0' },
+        mainModule: { filename: '/www/index.html' },
+        cwd: () => '/www', on: noop
+    };
+
+    const dummyGreenworks = new Proxy({}, { get: () => () => false });
+
+    window.require = function (name) {
+        if (name === 'fs') return fsMod;
+        if (name === 'path') return pathMod;
+        if (name === 'nw.gui') return nwObj;
+        if (name === 'os') return { platform: () => 'linux', homedir: () => '/www' };
+        if (name === 'child_process') return { exec: noop, execSync: () => '', spawn: () => ({ on: noop }) };
+        if (String(name).indexOf('greenworks') !== -1) return dummyGreenworks;
+        logErr('[REQUIRE] stubbed: ' + name);
+        return {};
+    };
+
+    window.__tcoaalKey = function (key, code, keyCode, down) {
+        const ev = new KeyboardEvent(down ? 'keydown' : 'keyup', {
+            key: key, code: code, keyCode: keyCode, which: keyCode, bubbles: true, cancelable: true
+        });
+        Object.defineProperty(ev, 'keyCode', { get: () => keyCode });
+        Object.defineProperty(ev, 'which', { get: () => keyCode });
+        window.dispatchEvent(ev);
+        document.dispatchEvent(ev);
+    };
+})();

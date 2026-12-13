@@ -1,0 +1,24 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.gpvkr.tcoaal'
+    compileSdk 34
+    defaultConfig {
+        applicationId "com.gpvkr.tcoaal"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+    }
+    signingConfigs {
+        release {
+            storeFile file("tcoaal.jks")
+            storePassword "android"
+            keyAlias "tcoaal"
+            keyPassword "android"
+        }
+    }
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.release } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    androidResources { noCompress 'zip' }
+}
+dependencies {}
