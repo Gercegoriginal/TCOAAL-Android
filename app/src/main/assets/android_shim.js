@@ -21,7 +21,7 @@
     const fsSeen = new Set();
     function traceFs(op, p, res) {
         const k = op + ':' + p;
-        if (fsSeen.size < 35 && !fsSeen.has(k)) {
+        if (fsSeen.size < 80 && !fsSeen.has(k)) {
             fsSeen.add(k);
             logErr('[FS] ' + op + '(' + p + ') -> ' + res);
         }
@@ -112,11 +112,11 @@
             const enc = typeof opts === 'string' ? opts : (opts && opts.encoding);
             if (enc && enc.toLowerCase().replace('-', '') === 'utf8') {
                 const res = B.readFileUtf8(String(p));
-                if (res === null) throw new Error('ENOENT: ' + p);
+                if (res === null) { traceFs('readUtf8_MISS', p, 'ENOENT'); throw new Error('ENOENT: ' + p); }
                 return res;
             }
             const b64 = B.readFileBase64(String(p));
-            if (b64 === null) throw new Error('ENOENT: ' + p);
+            if (b64 === null) { traceFs('readBin_MISS', p, 'ENOENT'); throw new Error('ENOENT: ' + p); }
             return makeBuffer(toBytes(b64, 'base64'));
         },
         writeFileSync: (p, data) => {
@@ -187,4 +187,27 @@
         window.dispatchEvent(ev);
         document.dispatchEvent(ev);
     };
+
+    const origWarn = console.warn.bind(console);
+    console.warn = function () {
+        logErr('[WARN] ' + Array.from(arguments).join(' '));
+        origWarn.apply(console, arguments);
+    };
+    function dumpState(tag) {
+        try {
+            const sm = window.SceneManager;
+            const sc = sm && sm._scene ? sm._scene.constructor.name : 'null';
+            const dm = window.DataManager ? DataManager.isDatabaseLoaded() : 'no_DM';
+            const im = window.ImageManager ? ImageManager.isReady() : 'no_IM';
+            const gr = window.Graphics;
+            const font = gr && gr.isFontLoaded ? gr.isFontLoaded('GameFont') : 'no_GR';
+            const cv = Array.from(document.querySelectorAll('canvas'))
+                .map(c => (c.id || 'c') + ':' + c.width + 'x' + c.height).join(',');
+            logErr('[STATE ' + tag + '] scene=' + sc + ' stopped=' + (sm && sm._stopped) +
+                ' db=' + dm + ' img=' + im + ' font=' + font +
+                ' win=' + window.innerWidth + 'x' + window.innerHeight + ' canvas=[' + cv + ']');
+        } catch (e) { logErr('[STATE_ERR] ' + e.message); }
+    }
+    setTimeout(() => dumpState('3s'), 3000);
+    setTimeout(() => dumpState('6s'), 6000);
 })();
