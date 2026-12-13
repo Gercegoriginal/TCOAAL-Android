@@ -46,6 +46,17 @@
             return new TextDecoder('utf-8').decode(sl);
         };
         buf.slice = function (s, e) { return makeBuffer(Uint8Array.prototype.slice.call(buf, s, e)); };
+        buf.readUInt8 = o => buf[o || 0];
+        buf.readUInt16LE = o => new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint16(o || 0, true);
+        buf.readUInt16BE = o => new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint16(o || 0, false);
+        buf.readUInt32LE = o => new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint32(o || 0, true);
+        buf.readUInt32BE = o => new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint32(o || 0, false);
+        buf.readInt32LE = o => new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getInt32(o || 0, true);
+        buf.copy = (target, tStart, sStart, sEnd) => {
+            const sub = buf.subarray(sStart || 0, sEnd === undefined ? buf.length : sEnd);
+            target.set(sub, tStart || 0);
+            return sub.length;
+        };
         return buf;
     }
 
@@ -123,11 +134,29 @@
         cwd: () => '/www', on: noop
     };
 
+
+    function runZlib(mode, input) {
+        if (!B) throw new Error('Bridge unavailable');
+        const res = B.zlibProcess(mode, bytesToBase64(toBytes(input)));
+        if (res === null) throw new Error('zlib ' + mode + ' failed');
+        return makeBuffer(toBytes(res, 'base64'));
+    }
+    const zlibMod = {};
+    ['inflate', 'deflate', 'inflateRaw', 'deflateRaw', 'gunzip', 'gzip', 'unzip'].forEach(m => {
+        zlibMod[m + 'Sync'] = data => runZlib(m, data);
+        zlibMod[m] = (data, opts, cb) => {
+            if (typeof opts === 'function') cb = opts;
+            try { const r = runZlib(m, data); if (cb) cb(null, r); }
+            catch (e) { if (cb) cb(e); }
+        };
+    });
+
     const dummyGreenworks = new Proxy({}, { get: () => () => false });
 
     window.require = function (name) {
         if (name === 'fs') return fsMod;
         if (name === 'path') return pathMod;
+        if (name === 'zlib') return zlibMod;
         if (name === 'nw.gui') return nwObj;
         if (name === 'os') return { platform: () => 'linux', homedir: () => '/www' };
         if (name === 'child_process') return { exec: noop, execSync: () => '', spawn: () => ({ on: noop }) };

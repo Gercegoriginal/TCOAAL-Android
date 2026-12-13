@@ -59,7 +59,7 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("Test Launcher v1.0.0 • Gerceg (@gpvkr)");
+        sub.setText("Test Launcher v0.0.1 • Gerceg (@gpvkr)");
         sub.setTextColor(Color.parseColor("#7CE69B"));
         sub.setTextSize(12);
         sub.setGravity(Gravity.CENTER);

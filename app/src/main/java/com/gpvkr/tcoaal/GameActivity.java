@@ -25,6 +25,11 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.util.zip.Deflater;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
+import java.util.zip.Inflater;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -268,6 +273,49 @@ public class GameActivity extends Activity {
             try (FileOutputStream fos = new FileOutputStream(f)) { fos.write(Base64.decode(b64, Base64.DEFAULT)); }
             catch (Exception e) { appendLog("[WRITE64] " + p + ": " + e.getMessage()); }
         }
+        
+        @JavascriptInterface public String zlibProcess(String mode, String b64) {
+            try {
+                byte[] in = Base64.decode(b64, Base64.DEFAULT);
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                boolean isGzip = in.length >= 2 && (in[0] & 0xFF) == 0x1f && (in[1] & 0xFF) == 0x8b;
+                if ("gunzip".equals(mode) || ("unzip".equals(mode) && isGzip)) {
+                    try (GZIPInputStream gis = new GZIPInputStream(new ByteArrayInputStream(in))) {
+                        int n;
+                        while ((n = gis.read(buf)) > 0) out.write(buf, 0, n);
+                    }
+                } else if ("gzip".equals(mode)) {
+                    try (GZIPOutputStream gos = new GZIPOutputStream(out)) {
+                        gos.write(in);
+                    }
+                } else if ("inflate".equals(mode) || "inflateRaw".equals(mode) || "unzip".equals(mode)) {
+                    Inflater inf = new Inflater("inflateRaw".equals(mode));
+                    inf.setInput(in);
+                    while (!inf.finished()) {
+                        int n = inf.inflate(buf);
+                        if (n == 0 && (inf.needsInput() || inf.needsDictionary())) break;
+                        out.write(buf, 0, n);
+                    }
+                    inf.end();
+                } else if ("deflate".equals(mode) || "deflateRaw".equals(mode)) {
+                    Deflater def = new Deflater(Deflater.DEFAULT_COMPRESSION, "deflateRaw".equals(mode));
+                    def.setInput(in);
+                    def.finish();
+                    while (!def.finished()) {
+                        int n = def.deflate(buf);
+                        if (n == 0) break;
+                        out.write(buf, 0, n);
+                    }
+                    def.end();
+                }
+                return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+            } catch (Exception e) {
+                appendLog("[ZLIB] " + mode + ": " + e.getMessage());
+                return null;
+            }
+        }
+
         @JavascriptInterface public void log(String msg) { appendLog(msg); }
         @JavascriptInterface public void exitGame() { runOnUiThread(GameActivity.this::finish); }
     }
