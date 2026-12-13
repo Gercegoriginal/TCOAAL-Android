@@ -98,7 +98,7 @@
         extname: function (p) { const b = this.basename(p), i = b.lastIndexOf('.'); return i > 0 ? b.slice(i) : ''; }
     };
 
-    const fsMod = {
+    const fsModRaw = {
         existsSync: p => { const r = B ? B.existsSync(String(p)) : false; traceFs('exists', p, r); return r; },
         mkdirSync: p => { traceFs('mkdir', p, 'ok'); if (B) B.mkdirSync(String(p)); },
         unlinkSync: p => { if (B) B.unlinkSync(String(p)); },
@@ -123,8 +123,37 @@
             if (!B) return;
             if (typeof data === 'string') B.writeFileUtf8(String(p), data);
             else B.writeFileBase64(String(p), bytesToBase64(toBytes(data)));
-        }
+        },
+        appendFileSync: (p, data) => {
+            if (!B) return;
+            const prev = B.existsSync(String(p)) ? (B.readFileUtf8(String(p)) || '') : '';
+            B.writeFileUtf8(String(p), prev + String(data));
+        },
+        appendFile: (p, data, opts, cb) => {
+            if (typeof opts === 'function') cb = opts;
+            try { fsModRaw.appendFileSync(p, data); if (cb) cb(null); } catch (e) { if (cb) cb(e); }
+        },
+        writeFile: (p, data, opts, cb) => {
+            if (typeof opts === 'function') cb = opts;
+            try { fsModRaw.writeFileSync(p, data); if (cb) cb(null); } catch (e) { if (cb) cb(e); }
+        },
+        readFile: (p, opts, cb) => {
+            if (typeof opts === 'function') { cb = opts; opts = undefined; }
+            try { const r = fsModRaw.readFileSync(p, opts); if (cb) cb(null, r); } catch (e) { if (cb) cb(e); }
+        },
+        lstatSync: p => fsModRaw.statSync(p),
+        realpathSync: p => pathMod.resolve(p),
+        rmSync: p => fsModRaw.unlinkSync(p),
+        rmdirSync: p => fsModRaw.unlinkSync(p),
+        copyFileSync: (src, dst) => fsModRaw.writeFileSync(dst, fsModRaw.readFileSync(src))
     };
+    const fsMod = new Proxy(fsModRaw, {
+        get: (t, prop) => {
+            if (prop in t) return t[prop];
+            if (typeof prop === 'string') logErr('[FS_MISS] ' + prop);
+            return undefined;
+        }
+    });
 
     const noop = () => {};
     const nwWin = {
@@ -140,12 +169,36 @@
     };
 
     window.nw = nwObj;
-    window.process = {
-        platform: 'linux', arch: 'arm64', env: { HOME: '/www', USERPROFILE: '/www', APPDATA: '/www/save', LOCALAPPDATA: '/www/save' },
+    const procRaw = {
+        platform: 'linux', arch: 'arm64', pid: 1000, ppid: 1, title: 'nw',
+        argv: [], execPath: '/www/Game.exe',
+        env: { HOME: '/www', USERPROFILE: '/www', APPDATA: '/www/save', LOCALAPPDATA: '/www/save' },
         versions: { node: '12.18.0', nw: '0.44.0' },
         mainModule: { filename: '/www/index.html' },
-        cwd: () => '/www', on: noop
+        stdout: { write: noop }, stderr: { write: noop },
+        cwd: () => '/www', chdir: noop, umask: () => 0,
+        exit: () => { if (B) B.exitGame(); }, abort: noop, kill: noop,
+        uptime: () => performance.now() / 1000,
+        nextTick: (fn, ...a) => Promise.resolve().then(() => fn(...a)),
+        hrtime: prev => {
+            const ms = performance.now(), s = Math.floor(ms / 1000), ns = Math.floor((ms % 1000) * 1e6);
+            return prev ? [s - prev[0], ns - prev[1]] : [s, ns];
+        },
+        memoryUsage: () => ({ rss: 67108864, heapTotal: 33554432, heapUsed: 16777216, external: 0 }),
+        on: noop, once: noop, off: noop, addListener: noop,
+        removeListener: noop, removeAllListeners: noop,
+        emit: () => false, listeners: () => []
     };
+    window.process = new Proxy(procRaw, {
+        get: (t, prop) => {
+            if (prop in t) return t[prop];
+            if (typeof prop === 'string' && prop !== 'then') logErr('[PROC_MISS] ' + prop);
+            return undefined;
+        }
+    });
+    window.global = window;
+    if (!window.setImmediate) window.setImmediate = (fn, ...a) => setTimeout(() => fn(...a), 0);
+    if (!window.clearImmediate) window.clearImmediate = id => clearTimeout(id);
 
 
     function runZlib(mode, input) {
