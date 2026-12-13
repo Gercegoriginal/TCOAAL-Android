@@ -45,8 +45,9 @@ public class GameActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         hideSystemUi();
-        gameDir = new File(getFilesDir(), "game");
-        logFile = new File(gameDir, "crash_log.txt");
+        String ext = getIntent().getStringExtra("gameDir");
+        gameDir = (ext != null && !ext.isEmpty()) ? new File(ext) : new File(getFilesDir(), "game");
+        logFile = new File(getFilesDir(), "crash_log.txt");
         if (logFile.exists()) logFile.delete();
 
         FrameLayout root = new FrameLayout(this);
