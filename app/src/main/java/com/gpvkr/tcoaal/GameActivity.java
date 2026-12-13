@@ -29,6 +29,7 @@ import java.io.ByteArrayOutputStream;
 import java.util.zip.Deflater;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
+import java.security.MessageDigest;
 import java.util.zip.Inflater;
 import java.io.File;
 import java.io.FileInputStream;
@@ -319,6 +320,23 @@ public class GameActivity extends Activity {
                 return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
             } catch (Exception e) {
                 appendLog("[ZLIB] " + mode + ": " + e.getMessage());
+                return null;
+            }
+        }
+
+        
+        @JavascriptInterface public String cryptoHash(String alg, String b64) {
+            try {
+                String a = alg == null ? "SHA-256" : alg.toUpperCase(Locale.US).replace("-", "");
+                if ("SHA1".equals(a)) a = "SHA-1";
+                else if ("SHA256".equals(a)) a = "SHA-256";
+                else if ("SHA384".equals(a)) a = "SHA-384";
+                else if ("SHA512".equals(a)) a = "SHA-512";
+                MessageDigest md = MessageDigest.getInstance(a);
+                byte[] res = md.digest(Base64.decode(b64, Base64.DEFAULT));
+                return Base64.encodeToString(res, Base64.NO_WRAP);
+            } catch (Exception e) {
+                appendLog("[CRYPTO] " + alg + ": " + e.getMessage());
                 return null;
             }
         }

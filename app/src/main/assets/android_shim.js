@@ -37,6 +37,16 @@
                 for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
                 return out;
             }
+            if (enc === 'hex') {
+                const out = new Uint8Array(input.length >> 1);
+                for (let i = 0; i < out.length; i++) out[i] = parseInt(input.substr(i * 2, 2), 16);
+                return out;
+            }
+            if (enc === 'latin1' || enc === 'binary' || enc === 'ascii') {
+                const out = new Uint8Array(input.length);
+                for (let i = 0; i < input.length; i++) out[i] = input.charCodeAt(i) & 0xFF;
+                return out;
+            }
             return new TextEncoder().encode(input);
         }
         return new Uint8Array(0);
@@ -52,24 +62,73 @@
 
     function makeBuffer(u8) {
         const buf = (u8 instanceof Uint8Array) ? u8 : toBytes(u8);
+        const dv = () => new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
         buf.toString = function (enc, s, e) {
-            const sl = (s !== undefined || e !== undefined) ? buf.subarray(s || 0, e) : buf;
-            if (enc === 'base64') return bytesToBase64(sl);
-            if (enc === 'hex') return Array.from(sl, b => b.toString(16).padStart(2, '0')).join('');
+            const sl = (s !== undefined || e !== undefined) ? Uint8Array.prototype.subarray.call(buf, s || 0, e) : buf;
+            const m = (enc || 'utf8').toLowerCase().replace('-', '');
+            if (m === 'base64') return bytesToBase64(sl);
+            if (m === 'hex') return Array.from(sl, b => b.toString(16).padStart(2, '0')).join('');
+            if (m === 'latin1' || m === 'binary' || m === 'ascii') {
+                let r = '';
+                for (let i = 0; i < sl.length; i++) r += String.fromCharCode(sl[i]);
+                return r;
+            }
             return new TextDecoder('utf-8').decode(sl);
         };
-        buf.slice = function (s, e) { return makeBuffer(Uint8Array.prototype.slice.call(buf, s, e)); };
+        buf.slice = (s, e) => makeBuffer(Uint8Array.prototype.slice.call(buf, s, e));
+        buf.subarray = (s, e) => makeBuffer(Uint8Array.prototype.subarray.call(buf, s, e));
+        buf.equals = o => {
+            if (!(o instanceof Uint8Array) || o.length !== buf.length) return false;
+            for (let i = 0; i < buf.length; i++) if (buf[i] !== o[i]) return false;
+            return true;
+        };
+        buf.compare = o => {
+            const len = Math.min(buf.length, o.length);
+            for (let i = 0; i < len; i++) if (buf[i] !== o[i]) return buf[i] < o[i] ? -1 : 1;
+            return buf.length === o.length ? 0 : (buf.length < o.length ? -1 : 1);
+        };
+        buf.indexOf = (val, off, enc) => {
+            const needle = typeof val === 'number' ? new Uint8Array([val & 0xFF]) : toBytes(val, enc);
+            if (!needle.length) return Math.max(0, off || 0);
+            for (let i = Math.max(0, off || 0); i <= buf.length - needle.length; i++) {
+                let ok = true;
+                for (let j = 0; j < needle.length; j++) if (buf[i + j] !== needle[j]) { ok = false; break; }
+                if (ok) return i;
+            }
+            return -1;
+        };
+        buf.includes = (val, off, enc) => buf.indexOf(val, off, enc) !== -1;
         buf.readUInt8 = o => buf[o || 0];
-        buf.readUInt16LE = o => new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint16(o || 0, true);
-        buf.readUInt16BE = o => new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint16(o || 0, false);
-        buf.readUInt32LE = o => new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint32(o || 0, true);
-        buf.readUInt32BE = o => new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint32(o || 0, false);
-        buf.readInt32LE = o => new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getInt32(o || 0, true);
+        buf.readInt8 = o => dv().getInt8(o || 0);
+        buf.readUInt16LE = o => dv().getUint16(o || 0, true);
+        buf.readUInt16BE = o => dv().getUint16(o || 0, false);
+        buf.readInt16LE = o => dv().getInt16(o || 0, true);
+        buf.readInt16BE = o => dv().getInt16(o || 0, false);
+        buf.readUInt32LE = o => dv().getUint32(o || 0, true);
+        buf.readUInt32BE = o => dv().getUint32(o || 0, false);
+        buf.readInt32LE = o => dv().getInt32(o || 0, true);
+        buf.readInt32BE = o => dv().getInt32(o || 0, false);
+        buf.readFloatLE = o => dv().getFloat32(o || 0, true);
+        buf.readFloatBE = o => dv().getFloat32(o || 0, false);
+        buf.readDoubleLE = o => dv().getFloat64(o || 0, true);
+        buf.readDoubleBE = o => dv().getFloat64(o || 0, false);
+        buf.writeUInt8 = (v, o) => { buf[o || 0] = v & 0xFF; return (o || 0) + 1; };
+        buf.writeUInt16LE = (v, o) => { dv().setUint16(o || 0, v, true); return (o || 0) + 2; };
+        buf.writeUInt32LE = (v, o) => { dv().setUint32(o || 0, v, true); return (o || 0) + 4; };
+        buf.writeInt32LE = (v, o) => { dv().setInt32(o || 0, v, true); return (o || 0) + 4; };
+        buf.write = (str, off, len, enc) => {
+            if (typeof off === 'string') { enc = off; off = 0; len = buf.length; }
+            const bytes = toBytes(String(str), enc);
+            const n = Math.min(bytes.length, len === undefined ? buf.length - (off || 0) : len);
+            buf.set(bytes.subarray(0, n), off || 0);
+            return n;
+        };
         buf.copy = (target, tStart, sStart, sEnd) => {
-            const sub = buf.subarray(sStart || 0, sEnd === undefined ? buf.length : sEnd);
+            const sub = Uint8Array.prototype.subarray.call(buf, sStart || 0, sEnd === undefined ? buf.length : sEnd);
             target.set(sub, tStart || 0);
             return sub.length;
         };
+        buf.toJSON = () => ({ type: 'Buffer', data: Array.from(buf) });
         return buf;
     }
 
@@ -207,6 +266,28 @@
         if (res === null) throw new Error('zlib ' + mode + ' failed');
         return makeBuffer(toBytes(res, 'base64'));
     }
+
+    const cryptoMod = {
+        createHash: function (alg) {
+            const chunks = [];
+            return {
+                update: function (data, enc) { chunks.push(toBytes(data, enc)); return this; },
+                digest: function (enc) {
+                    const all = window.Buffer.concat(chunks);
+                    const b64 = B ? B.cryptoHash(String(alg), bytesToBase64(all)) : null;
+                    if (b64 === null) throw new Error('crypto hash failed: ' + alg);
+                    const out = makeBuffer(toBytes(b64, 'base64'));
+                    return enc ? out.toString(enc) : out;
+                }
+            };
+        },
+        randomBytes: n => {
+            const u = new Uint8Array(n);
+            if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(u);
+            return makeBuffer(u);
+        }
+    };
+
     const zlibMod = {};
     ['inflate', 'deflate', 'inflateRaw', 'deflateRaw', 'gunzip', 'gzip', 'unzip'].forEach(m => {
         zlibMod[m + 'Sync'] = data => runZlib(m, data);
@@ -249,6 +330,7 @@
         if (name === 'fs') return fsMod;
         if (name === 'path') return pathMod;
         if (name === 'zlib') return zlibMod;
+        if (name === 'crypto') return cryptoMod;
         if (name === 'nw.gui') return nwObj;
         if (name === 'os') return { platform: () => 'linux', homedir: () => '/www' };
         if (name === 'child_process') return { exec: noop, execSync: () => '', spawn: () => ({ on: noop }) };
