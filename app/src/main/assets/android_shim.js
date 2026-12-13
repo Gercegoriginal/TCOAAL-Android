@@ -164,7 +164,33 @@
         };
     });
 
-    const dummyGreenworks = new Proxy({}, { get: () => () => false });
+    const gwMethods = {
+        init: () => true,
+        initAPI: () => true,
+        isSteamRunning: () => true,
+        isSubscribedApp: () => true,
+        restartAppIfNecessary: () => false,
+        isCloudEnabled: () => false,
+        isCloudEnabledForUser: () => false,
+        getCurrentGameLanguage: () => 'english',
+        getCurrentUILanguage: () => 'english',
+        getAchievementNames: () => [],
+        getNumberOfAchievements: () => 0,
+        getSteamId: () => ({
+            screenName: 'Player', steamId: '76561198000000000',
+            accountId: 0, staticAccountId: '0', level: 1, isValid: () => true
+        }),
+        activateAchievement: (n, ok) => { if (typeof ok === 'function') ok(); },
+        clearAchievement: (n, ok) => { if (typeof ok === 'function') ok(); },
+        getAchievement: (n, ok) => { if (typeof ok === 'function') ok(false); },
+        on: noop, once: noop, removeListener: noop, enableCloud: noop
+    };
+    const dummyGreenworks = new Proxy(gwMethods, {
+        get: (t, prop) => {
+            if (prop in t) return t[prop];
+            return function () { logErr('[GW] stub: ' + String(prop)); return true; };
+        }
+    });
 
     window.require = function (name) {
         if (name === 'fs') return fsMod;
