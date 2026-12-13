@@ -160,11 +160,28 @@ public class MainActivity extends Activity {
         addRowBtn(row, aboutBtn, ui.dp(6), 0);
         panel.addView(row);
 
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        Button tgBtn = ui.button("Канал @gpvkr", false);
+        tgBtn.setOnClickListener(v -> openUrl("https://t.me/gpvkr"));
+        Button donBtn = ui.button("Поддержать", false);
+        donBtn.setOnClickListener(v -> openUrl("https://pay.cloudtips.ru/p/9e6f6421"));
+        addRowBtn(row2, tgBtn, 0, ui.dp(4));
+        addRowBtn(row2, donBtn, ui.dp(4), 0);
+        LinearLayout.LayoutParams r2Lp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+        r2Lp.setMargins(0, ui.dp(8), 0, 0);
+        panel.addView(row2, r2Lp);
+
         FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(ui.dp(420), ViewGroup.LayoutParams.WRAP_CONTENT);
         cardLp.gravity = Gravity.CENTER_VERTICAL | Gravity.START;
         cardLp.setMargins(ui.dp(34), ui.dp(16), ui.dp(24), ui.dp(16));
         root.addView(panel, cardLp);
         setContentView(root);
+    }
+
+    private void openUrl(String url) {
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
+        catch (Exception e) { Toast.makeText(this, "Не удалось открыть ссылку", Toast.LENGTH_SHORT).show(); }
     }
 
     private void addRowBtn(LinearLayout row, Button b, int ml, int mr) {
