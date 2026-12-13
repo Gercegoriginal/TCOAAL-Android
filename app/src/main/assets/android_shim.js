@@ -8,11 +8,24 @@
 
     window.addEventListener('error', e => logErr('[ERR] ' + e.message + ' @ ' + e.filename + ':' + e.lineno));
     window.addEventListener('unhandledrejection', e => logErr('[PROMISE] ' + (e.reason && e.reason.stack ? e.reason.stack : e.reason)));
+    let errCount = 0;
     const origErr = console.error.bind(console);
     console.error = function () {
-        logErr('[CONSOLE] ' + Array.from(arguments).join(' '));
+        const msg = Array.from(arguments).join(' ');
+        if (errCount < 5) {
+            errCount++;
+            logErr('[CONSOLE] ' + msg + '\n' + (new Error().stack || '').split('\n').slice(1, 5).join('\n'));
+        }
         origErr.apply(console, arguments);
     };
+    const fsSeen = new Set();
+    function traceFs(op, p, res) {
+        const k = op + ':' + p;
+        if (fsSeen.size < 35 && !fsSeen.has(k)) {
+            fsSeen.add(k);
+            logErr('[FS] ' + op + '(' + p + ') -> ' + res);
+        }
+    }
 
     function toBytes(input, enc) {
         if (input instanceof Uint8Array) return input;
@@ -73,7 +86,7 @@
     };
 
     const pathMod = {
-        sep: '/',
+        sep: '/', normalize: p => String(p || '').replace(/\\/g, '/').replace(/\/+/g, '/'), isAbsolute: p => String(p || '').startsWith('/'),
         join: function () { return Array.from(arguments).filter(Boolean).join('/').replace(/\/+/g, '/'); },
         resolve: function () { const p = this.join.apply(this, arguments); return p.startsWith('/') ? p : '/' + p; },
         dirname: p => { p = String(p || '').replace(/\/+$/, ''); const i = p.lastIndexOf('/'); return i <= 0 ? '/' : p.slice(0, i); },
@@ -86,10 +99,10 @@
     };
 
     const fsMod = {
-        existsSync: p => B ? B.existsSync(String(p)) : false,
-        mkdirSync: p => { if (B) B.mkdirSync(String(p)); },
+        existsSync: p => { const r = B ? B.existsSync(String(p)) : false; traceFs('exists', p, r); return r; },
+        mkdirSync: p => { traceFs('mkdir', p, 'ok'); if (B) B.mkdirSync(String(p)); },
         unlinkSync: p => { if (B) B.unlinkSync(String(p)); },
-        readdirSync: p => { if (!B) return []; try { return JSON.parse(B.readdirSync(String(p))); } catch (_) { return []; } },
+        readdirSync: p => { if (!B) return []; try { const r = JSON.parse(B.readdirSync(String(p))); traceFs('readdir', p, r.length); return r; } catch (_) { return []; } },
         statSync: p => {
             const info = B ? JSON.parse(B.statSync(String(p))) : { isDir: false, isFile: false, size: 0 };
             return { size: info.size, isDirectory: () => !!info.isDir, isFile: () => !!info.isFile };
@@ -128,7 +141,7 @@
 
     window.nw = nwObj;
     window.process = {
-        platform: 'linux', arch: 'arm64', env: {},
+        platform: 'linux', arch: 'arm64', env: { HOME: '/www', USERPROFILE: '/www', APPDATA: '/www/save', LOCALAPPDATA: '/www/save' },
         versions: { node: '12.18.0', nw: '0.44.0' },
         mainModule: { filename: '/www/index.html' },
         cwd: () => '/www', on: noop

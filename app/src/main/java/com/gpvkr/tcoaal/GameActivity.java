@@ -98,6 +98,7 @@ public class GameActivity extends Activity {
                     }
                     File target = new File(gameDir, path);
                     if (!target.exists() || !target.isFile()) {
+                        appendLog("[404] " + path);
                         return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", h,
                                 new ByteArrayInputStream(new byte[0]));
                     }
@@ -132,6 +133,12 @@ public class GameActivity extends Activity {
         tLp.gravity = Gravity.TOP | Gravity.END;
         tLp.setMargins(0, dp(10), dp(12), 0);
         root.addView(toggleBtn, tLp);
+        TextView exitBtn = makeBtn("X", 0x55AA2233);
+        exitBtn.setOnClickListener(v -> finish());
+        FrameLayout.LayoutParams eLp = new FrameLayout.LayoutParams(dp(36), dp(32));
+        eLp.gravity = Gravity.TOP | Gravity.END;
+        eLp.setMargins(0, dp(10), dp(64), 0);
+        root.addView(exitBtn, eLp);
 
         setContentView(root);
         webView.loadUrl("https://" + VIRTUAL_HOST + "/index.html");
