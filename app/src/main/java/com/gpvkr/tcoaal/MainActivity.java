@@ -1,10 +1,9 @@
 package com.gpvkr.tcoaal;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -22,7 +21,6 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -47,22 +45,20 @@ public class MainActivity extends Activity {
     private static final int REQ_IMPORT = 102;
 
     private SharedPreferences prefs;
-    private boolean embeddedMode;
+    private ThemeUi ui;
+    private boolean embeddedMode, extracting = false;
     private File internalGameDir;
-    private boolean extracting = false;
-
     private TextView statusView;
     private ProgressBar progressBar;
     private Button primaryBtn;
-    private int cBg, cCard, cAccent, cAccentText, cSub, cBorder, cBtnBg, cText;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("tcoaal", MODE_PRIVATE);
+        ui = new ThemeUi(this, prefs);
         internalGameDir = new File(getFilesDir(), "game");
         embeddedMode = hasEmbeddedZip();
-        applyPalette();
         buildUi();
         if (embeddedMode) checkAndExtract();
     }
@@ -79,20 +75,6 @@ public class MainActivity extends Activity {
         catch (Exception e) { return false; }
     }
 
-    private void applyPalette() {
-        if ("duo".equals(prefs.getString("theme", "crimson"))) {
-            cBg = Color.parseColor("#0A0A0F"); cCard = Color.parseColor("#D8101018");
-            cAccent = Color.parseColor("#E86FA3"); cAccentText = Color.parseColor("#0D0D12");
-            cSub = Color.parseColor("#7CE69B"); cBorder = Color.parseColor("#55E86FA3");
-            cBtnBg = Color.parseColor("#CC1B1B26"); cText = Color.parseColor("#F0EEF5");
-        } else {
-            cBg = Color.parseColor("#09080A"); cCard = Color.parseColor("#DE120E10");
-            cAccent = Color.parseColor("#C42838"); cAccentText = Color.parseColor("#FAF5F5");
-            cSub = Color.parseColor("#D88C8C"); cBorder = Color.parseColor("#66C42838");
-            cBtnBg = Color.parseColor("#CC1E171A"); cText = Color.parseColor("#F2ECEB");
-        }
-    }
-
     private File getActiveGameDir() {
         return embeddedMode ? internalGameDir : new File(prefs.getString("game_path", DEFAULT_PATH));
     }
@@ -107,40 +89,26 @@ public class MainActivity extends Activity {
         startActivity(i);
     }
 
-    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
-
-    private void hideSystemUi() {
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
-    }
-
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(cBg);
+        root.setBackgroundColor(ui.bg);
 
         ImageView bg = new ImageView(this);
         bg.setImageResource(R.drawable.bg_launcher);
         bg.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        bg.setAlpha(0.62f);
+        bg.setAlpha(0.65f);
         root.addView(bg, new FrameLayout.LayoutParams(-1, -1));
 
         View scrim = new View(this);
         scrim.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xF2080709, 0xCC0A090C, 0x550A090C}));
+                new int[]{0xF0080709, 0xC80A090C, 0x450A090C}));
         root.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setGravity(Gravity.CENTER_VERTICAL);
-        panel.setPadding(dp(28), dp(22), dp(28), dp(22));
-        GradientDrawable panelBg = new GradientDrawable();
-        panelBg.setColor(cCard);
-        panelBg.setCornerRadius(dp(16));
-        panelBg.setStroke(dp(1), cBorder);
-        panel.setBackground(panelBg);
+        panel.setPadding(ui.dp(26), ui.dp(22), ui.dp(26), ui.dp(22));
+        panel.setBackground(ui.roundBox(ui.card, ui.border, 16));
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
@@ -148,90 +116,61 @@ public class MainActivity extends Activity {
 
         ImageView icon = new ImageView(this);
         icon.setImageResource(R.drawable.ic_launcher);
-        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(50), dp(50));
-        icLp.setMargins(0, 0, dp(14), 0);
+        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48));
+        icLp.setMargins(0, 0, ui.dp(14), 0);
         header.addView(icon, icLp);
 
         LinearLayout titleBox = new LinearLayout(this);
         titleBox.setOrientation(LinearLayout.VERTICAL);
-
-        TextView title = new TextView(this);
-        title.setText("THE COFFIN OF\nANDY AND LEYLEY");
-        title.setTextColor(cText);
-        title.setTextSize(18);
+        TextView title = ui.label("THE COFFIN OF\nANDY AND LEYLEY", 18, true, ui.text);
         title.setLineSpacing(0, 1.05f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
         titleBox.addView(title);
-
-        TextView sub = new TextView(this);
-        sub.setText("Android Port v" + VERSION + "  •  Gerceg (@gpvkr)");
-        sub.setTextColor(cSub);
-        sub.setTextSize(11);
-        sub.setPadding(0, dp(3), 0, 0);
+        TextView sub = ui.label("Android Port v" + VERSION + "  •  Gerceg (@gpvkr)", 11, false, ui.sub);
+        sub.setPadding(0, ui.dp(3), 0, 0);
         titleBox.addView(sub);
-
         header.addView(titleBox);
         panel.addView(header);
 
-        statusView = new TextView(this);
-        statusView.setTextColor(0xFFB8B4BC);
-        statusView.setTextSize(12);
-        statusView.setPadding(0, dp(14), 0, dp(6));
+        statusView = ui.label("", 12, false, ui.dimText);
+        statusView.setPadding(0, ui.dp(14), 0, ui.dp(6));
         panel.addView(statusView);
 
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progressBar.setIndeterminate(true);
         progressBar.setVisibility(View.GONE);
-        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(-1, dp(8));
-        pbLp.setMargins(0, 0, 0, dp(12));
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(-1, ui.dp(8));
+        pbLp.setMargins(0, 0, 0, ui.dp(10));
         panel.addView(progressBar, pbLp);
 
-        primaryBtn = makeBtn("ИГРАТЬ", cAccent, cAccentText, true);
-        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(-1, dp(46));
-        pLp.setMargins(0, dp(8), 0, dp(12));
+        primaryBtn = ui.button("ИГРАТЬ", true);
+        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(-1, ui.dp(46));
+        pLp.setMargins(0, ui.dp(8), 0, ui.dp(12));
         panel.addView(primaryBtn, pLp);
 
-        LinearLayout secRow = new LinearLayout(this);
-        secRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button savesBtn = makeBtn("Сейвы", cBtnBg, cText, false);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        Button savesBtn = ui.button("Сейвы", false);
         savesBtn.setOnClickListener(v -> showSavesDialog());
-        Button setBtn = makeBtn("Настройки", cBtnBg, cText, false);
+        Button setBtn = ui.button("Настройки", false);
         setBtn.setOnClickListener(v -> showSettingsDialog());
-        Button aboutBtn = makeBtn("О порте", cBtnBg, cText, false);
+        Button aboutBtn = ui.button("О порте", false);
         aboutBtn.setOnClickListener(v -> showAboutDialog());
+        addRowBtn(row, savesBtn, 0, ui.dp(6));
+        addRowBtn(row, setBtn, ui.dp(3), ui.dp(3));
+        addRowBtn(row, aboutBtn, ui.dp(6), 0);
+        panel.addView(row);
 
-        addRowBtn(secRow, savesBtn, 0, dp(6));
-        addRowBtn(secRow, setBtn, dp(3), dp(3));
-        addRowBtn(secRow, aboutBtn, dp(6), 0);
-        panel.addView(secRow);
-
-        FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(dp(420), ViewGroup.LayoutParams.WRAP_CONTENT);
+        FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(ui.dp(420), ViewGroup.LayoutParams.WRAP_CONTENT);
         cardLp.gravity = Gravity.CENTER_VERTICAL | Gravity.START;
-        cardLp.setMargins(dp(34), dp(16), dp(24), dp(16));
+        cardLp.setMargins(ui.dp(34), ui.dp(16), ui.dp(24), ui.dp(16));
         root.addView(panel, cardLp);
         setContentView(root);
     }
 
     private void addRowBtn(LinearLayout row, Button b, int ml, int mr) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ui.dp(40), 1f);
         lp.setMargins(ml, 0, mr, 0);
         row.addView(b, lp);
-    }
-
-    private Button makeBtn(String text, int bgColor, int fgColor, boolean bold) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextColor(fgColor);
-        b.setTextSize(bold ? 15 : 13);
-        if (bold) b.setTypeface(Typeface.DEFAULT_BOLD);
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(bgColor);
-        gd.setCornerRadius(dp(10));
-        if (!bold) gd.setStroke(dp(1), cBorder);
-        b.setBackground(gd);
-        b.setPadding(dp(10), 0, dp(10), 0);
-        return b;
     }
 
     private void refreshState() {
@@ -315,46 +254,42 @@ public class MainActivity extends Activity {
     }
 
     private void showSettingsDialog() {
-        ScrollView sv = new ScrollView(this);
+        final Dialog[] dlgRef = new Dialog[1];
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(14), dp(20), dp(10));
 
-        TextView tTheme = new TextView(this);
-        tTheme.setText("Тема оформления:");
-        tTheme.setTypeface(Typeface.DEFAULT_BOLD);
-        box.addView(tTheme);
-
-        String curTheme = prefs.getString("theme", "crimson");
-        Button themeBtn = new Button(this);
-        themeBtn.setAllCaps(false);
-        themeBtn.setText("duo".equals(curTheme) ? "Энди и Лейли (нажми для смены)" : "Кровавая (нажми для смены)");
+        box.addView(ui.label("Тема оформления:", 12, true, ui.dimText));
+        Button themeBtn = ui.button(ui.isDuo ? "Энди и Лейли  ↻" : "Кровавая  ↻", false);
+        LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(-1, ui.dp(38));
+        tbLp.setMargins(0, ui.dp(4), 0, ui.dp(10));
         themeBtn.setOnClickListener(v -> {
-            String next = "duo".equals(prefs.getString("theme", "crimson")) ? "crimson" : "duo";
-            prefs.edit().putString("theme", next).apply();
+            prefs.edit().putString("theme", ui.isDuo ? "crimson" : "duo").apply();
+            if (dlgRef[0] != null) dlgRef[0].dismiss();
             recreate();
         });
-        box.addView(themeBtn);
+        box.addView(themeBtn, tbLp);
 
-        CheckBox cbEngTitle = new CheckBox(this);
-        cbEngTitle.setText("Английский логотип в главном меню");
-        cbEngTitle.setChecked(prefs.getBoolean("eng_title", true));
-        box.addView(cbEngTitle);
+        box.addView(ui.label("Сенсорное управление:", 12, true, ui.dimText));
+        final String[] stickMode = {prefs.getString("stick_mode", "floating")};
+        Button stickBtn = ui.button("dpad".equals(stickMode[0]) ? "Режим: Крестовина  ↻" : "Режим: Плавающий стик  ↻", false);
+        stickBtn.setOnClickListener(v -> {
+            stickMode[0] = "dpad".equals(stickMode[0]) ? "floating" : "dpad";
+            stickBtn.setText("dpad".equals(stickMode[0]) ? "Режим: Крестовина  ↻" : "Режим: Плавающий стик  ↻");
+        });
+        box.addView(stickBtn, tbLp);
 
-        CheckBox cbOverlay = new CheckBox(this);
-        cbOverlay.setText("Показывать сенсорные кнопки");
-        cbOverlay.setChecked(prefs.getBoolean("overlay_enabled", true));
-        box.addView(cbOverlay);
+        CheckBox cbEng = ui.checkBox("Английский логотип в главном меню", prefs.getBoolean("eng_title", true));
+        CheckBox cbDt = ui.checkBox("Двойной тап по стику = бег", prefs.getBoolean("double_tap_run", true));
+        CheckBox cbOv = ui.checkBox("Показывать сенсорные кнопки", prefs.getBoolean("overlay_enabled", true));
+        box.addView(cbEng);
+        box.addView(cbDt);
+        box.addView(cbOv);
 
         int initScale = prefs.getInt("overlay_scale", 100);
-        TextView lblScale = new TextView(this);
-        lblScale.setText("Размер кнопок: " + initScale + "%");
-        lblScale.setPadding(0, dp(8), 0, 0);
+        TextView lblScale = ui.label("Размер кнопок: " + initScale + "%", 12, false, ui.dimText);
+        lblScale.setPadding(0, ui.dp(8), 0, 0);
         box.addView(lblScale);
-
-        SeekBar sbScale = new SeekBar(this);
-        sbScale.setMax(60);
-        sbScale.setProgress(Math.max(0, Math.min(60, initScale - 70)));
+        SeekBar sbScale = ui.seekBar(60, Math.max(0, Math.min(60, initScale - 70)));
         sbScale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean u) { lblScale.setText("Размер кнопок: " + (70 + p) + "%"); }
             @Override public void onStartTrackingTouch(SeekBar s) {}
@@ -363,14 +298,10 @@ public class MainActivity extends Activity {
         box.addView(sbScale);
 
         int initAlpha = prefs.getInt("overlay_alpha", 70);
-        TextView lblAlpha = new TextView(this);
-        lblAlpha.setText("Прозрачность кнопок: " + initAlpha + "%");
-        lblAlpha.setPadding(0, dp(8), 0, 0);
+        TextView lblAlpha = ui.label("Прозрачность кнопок: " + initAlpha + "%", 12, false, ui.dimText);
+        lblAlpha.setPadding(0, ui.dp(8), 0, 0);
         box.addView(lblAlpha);
-
-        SeekBar sbAlpha = new SeekBar(this);
-        sbAlpha.setMax(75);
-        sbAlpha.setProgress(Math.max(0, Math.min(75, initAlpha - 25)));
+        SeekBar sbAlpha = ui.seekBar(75, Math.max(0, Math.min(75, initAlpha - 25)));
         sbAlpha.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean u) { lblAlpha.setText("Прозрачность кнопок: " + (25 + p) + "%"); }
             @Override public void onStartTrackingTouch(SeekBar s) {}
@@ -380,59 +311,88 @@ public class MainActivity extends Activity {
 
         final EditText pathEdit = new EditText(this);
         if (!embeddedMode) {
-            TextView lblPath = new TextView(this);
-            lblPath.setText("Папка игры (www):");
-            lblPath.setPadding(0, dp(10), 0, 0);
-            box.addView(lblPath);
+            TextView lp = ui.label("Папка игры (www):", 12, false, ui.dimText);
+            lp.setPadding(0, ui.dp(10), 0, ui.dp(4));
+            box.addView(lp);
             pathEdit.setText(prefs.getString("game_path", DEFAULT_PATH));
             pathEdit.setSingleLine(true);
             pathEdit.setTextSize(12);
+            pathEdit.setTextColor(ui.text);
+            pathEdit.setBackground(ui.roundBox(ui.btnBg, ui.border, 8));
+            pathEdit.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
             box.addView(pathEdit);
         }
 
-        sv.addView(box);
-        new AlertDialog.Builder(this).setTitle("Настройки").setView(sv)
-                .setPositiveButton("Сохранить", (d, w) -> {
-                    SharedPreferences.Editor ed = prefs.edit()
-                            .putBoolean("eng_title", cbEngTitle.isChecked())
-                            .putBoolean("overlay_enabled", cbOverlay.isChecked())
-                            .putInt("overlay_scale", 70 + sbScale.getProgress())
-                            .putInt("overlay_alpha", 25 + sbAlpha.getProgress());
-                    if (!embeddedMode) ed.putString("game_path", pathEdit.getText().toString().trim());
-                    ed.apply();
-                    refreshState();
-                })
-                .setNeutralButton("Лог ошибок", (d, w) -> showCrashLog())
-                .setNegativeButton("Отмена", null).show();
+        Button logBtn = ui.button("Лог", false);
+        logBtn.setOnClickListener(v -> { dlgRef[0].dismiss(); showCrashLog(); });
+        Button cancelBtn = ui.button("Отмена", false);
+        cancelBtn.setOnClickListener(v -> dlgRef[0].dismiss());
+        Button saveBtn = ui.button("Сохранить", true);
+        saveBtn.setOnClickListener(v -> {
+            SharedPreferences.Editor ed = prefs.edit()
+                    .putString("stick_mode", stickMode[0])
+                    .putBoolean("eng_title", cbEng.isChecked())
+                    .putBoolean("double_tap_run", cbDt.isChecked())
+                    .putBoolean("overlay_enabled", cbOv.isChecked())
+                    .putInt("overlay_scale", 70 + sbScale.getProgress())
+                    .putInt("overlay_alpha", 25 + sbAlpha.getProgress());
+            if (!embeddedMode) ed.putString("game_path", pathEdit.getText().toString().trim());
+            ed.apply();
+            dlgRef[0].dismiss();
+            refreshState();
+        });
+        dlgRef[0] = ui.showDialog("Настройки", box, logBtn, cancelBtn, saveBtn);
+        dlgRef[0].setOnDismissListener(d -> hideSystemUi());
     }
 
     private void showSavesDialog() {
-        String[] items = {"Экспорт сохранений (.zip)", "Импорт сохранений (.zip)"};
-        new AlertDialog.Builder(this).setTitle("Сохранения").setItems(items, (d, which) -> {
-            if (which == 0) {
-                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-                i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("application/zip");
-                i.putExtra(Intent.EXTRA_TITLE, "tcoaal_saves.zip");
-                startActivityForResult(i, REQ_EXPORT);
-            } else {
-                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("*/*");
-                startActivityForResult(i, REQ_IMPORT);
-            }
-        }).setNegativeButton("Закрыть", null).show();
+        final Dialog[] dlgRef = new Dialog[1];
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        Button expBtn = ui.button("Экспорт сохранений (.zip)", false);
+        expBtn.setOnClickListener(v -> {
+            dlgRef[0].dismiss();
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("application/zip");
+            i.putExtra(Intent.EXTRA_TITLE, "tcoaal_saves.zip");
+            startActivityForResult(i, REQ_EXPORT);
+        });
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(-1, ui.dp(42));
+        bLp.setMargins(0, 0, 0, ui.dp(8));
+        box.addView(expBtn, bLp);
+
+        Button impBtn = ui.button("Импорт сохранений (.zip)", false);
+        impBtn.setOnClickListener(v -> {
+            dlgRef[0].dismiss();
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            startActivityForResult(i, REQ_IMPORT);
+        });
+        box.addView(impBtn, new LinearLayout.LayoutParams(-1, ui.dp(42)));
+
+        Button closeBtn = ui.button("Закрыть", true);
+        closeBtn.setOnClickListener(v -> dlgRef[0].dismiss());
+        dlgRef[0] = ui.showDialog("Сохранения", box, closeBtn);
+        dlgRef[0].setOnDismissListener(d -> hideSystemUi());
     }
 
     private void showAboutDialog() {
+        final Dialog[] dlgRef = new Dialog[1];
         String mode = embeddedMode ? "Автономный (ресурсы в APK)" : "Внешняя папка";
-        String msg = "The Coffin of Andy and Leyley\nAndroid Port v" + VERSION
+        TextView tv = ui.label("The Coffin of Andy and Leyley\nAndroid Port v" + VERSION
                 + "\n\nАвтор порта: Gerceg\nКанал: @gpvkr («Геймпад в кармане»)\nРежим: " + mode
-                + "\n\nНативная WebView-обёртка с мостом FS/zlib/crypto.";
-        new AlertDialog.Builder(this).setTitle("О порте").setMessage(msg).setPositiveButton("ОК", null).show();
+                + "\n\nНативная WebView-обёртка с мостом FS/zlib/crypto и плавающим стиком.", 13, false, ui.text);
+        Button okBtn = ui.button("ОК", true);
+        okBtn.setOnClickListener(v -> dlgRef[0].dismiss());
+        dlgRef[0] = ui.showDialog("О порте", tv, okBtn);
+        dlgRef[0].setOnDismissListener(d -> hideSystemUi());
     }
 
     private void showCrashLog() {
+        final Dialog[] dlgRef = new Dialog[1];
         File logFile = new File(getFilesDir(), "crash_log.txt");
         String text = "Лог пуст.";
         if (logFile.exists()) {
@@ -442,16 +402,14 @@ public class MainActivity extends Activity {
                 text = n > 0 ? new String(d, 0, n, StandardCharsets.UTF_8) : "Лог пуст.";
             } catch (Exception e) { text = "Ошибка чтения: " + e.getMessage(); }
         }
-        ScrollView sv = new ScrollView(this);
-        TextView tv = new TextView(this);
-        tv.setText(text);
+        TextView tv = ui.label(text, 11, false, ui.dimText);
         tv.setTextIsSelectable(true);
-        tv.setPadding(dp(18), dp(14), dp(18), dp(14));
-        tv.setTextSize(12);
-        sv.addView(tv);
-        new AlertDialog.Builder(this).setTitle("Лог WebView").setView(sv)
-                .setPositiveButton("Закрыть", null)
-                .setNeutralButton("Очистить", (d, w) -> logFile.delete()).show();
+        Button clrBtn = ui.button("Очистить", false);
+        clrBtn.setOnClickListener(v -> { logFile.delete(); dlgRef[0].dismiss(); });
+        Button closeBtn = ui.button("Закрыть", true);
+        closeBtn.setOnClickListener(v -> dlgRef[0].dismiss());
+        dlgRef[0] = ui.showDialog("Лог WebView", tv, clrBtn, closeBtn);
+        dlgRef[0].setOnDismissListener(d -> hideSystemUi());
     }
 
     private void zipFolder(File base, File dir, ZipOutputStream zos, byte[] buf) throws Exception {
@@ -504,5 +462,12 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Импортировано файлов: " + count, Toast.LENGTH_SHORT).show();
             } catch (Exception e) { Toast.makeText(this, "Ошибка: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
         }
+    }
+
+    private void hideSystemUi() {
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
     }
 }

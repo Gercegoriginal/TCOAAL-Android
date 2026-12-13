@@ -2,16 +2,12 @@ package com.gpvkr.tcoaal;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.SharedPreferences;
 import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.Base64;
-import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
@@ -21,11 +17,13 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -48,11 +46,10 @@ import java.util.zip.Inflater;
 public class GameActivity extends Activity {
     private static final String VIRTUAL_HOST = "tcoaal.local";
     private WebView webView;
+    private TouchOverlayView overlay;
     private File gameDir, logFile;
     private SharedPreferences prefs;
-    private FrameLayout overlayLayer;
-    private float baseAlpha = 0.7f;
-    private int cBtnBg, cBtnStroke, cAccentBg, cAccentStroke, cText;
+    private ThemeUi ui;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -60,7 +57,7 @@ public class GameActivity extends Activity {
         super.onCreate(savedInstanceState);
         hideSystemUi();
         prefs = getSharedPreferences("tcoaal", MODE_PRIVATE);
-        applyTheme();
+        ui = new ThemeUi(this, prefs);
 
         String ext = getIntent().getStringExtra("gameDir");
         gameDir = (ext != null && !ext.isEmpty()) ? new File(ext) : new File(getFilesDir(), "game");
@@ -133,121 +130,44 @@ public class GameActivity extends Activity {
         });
 
         root.addView(webView, new FrameLayout.LayoutParams(-1, -1));
-        overlayLayer = new FrameLayout(this);
-        rebuildOverlay();
-        root.addView(overlayLayer, new FrameLayout.LayoutParams(-1, -1));
 
-        TextView menuBtn = makeBtn("⚙", false);
-        menuBtn.setTextSize(16);
-        menuBtn.setAlpha(0.55f);
-        menuBtn.setOnClickListener(v -> showGameMenu());
-        FrameLayout.LayoutParams mLp = new FrameLayout.LayoutParams(dp(38), dp(38));
-        mLp.gravity = Gravity.TOP | Gravity.END;
-        mLp.setMargins(0, dp(10), dp(12), 0);
-        root.addView(menuBtn, mLp);
+        overlay = new TouchOverlayView(this, prefs, new TouchOverlayView.Listener() {
+            @Override public void onKey(String key, String code, int kc, boolean down) { sendKey(key, code, kc, down); }
+            @Override public void onMenuClick() { showGameMenu(); }
+            @Override public void onEditDone() { hideSystemUi(); }
+        });
+        root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
 
         setContentView(root);
         webView.loadUrl("https://" + VIRTUAL_HOST + "/index.html");
     }
 
-    private void applyTheme() {
-        if ("duo".equals(prefs.getString("theme", "crimson"))) {
-            cBtnBg = 0xCC12121A; cBtnStroke = 0xAA7CE69B;
-            cAccentBg = 0xCC2A1422; cAccentStroke = 0xFFE86FA3;
-            cText = 0xFFF2EEF6;
-        } else {
-            cBtnBg = 0xCC140F11; cBtnStroke = 0x99A63A46;
-            cAccentBg = 0xCC2C1016; cAccentStroke = 0xFFD93848;
-            cText = 0xFFF4ECEB;
-        }
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private void rebuildOverlay() {
-        overlayLayer.removeAllViews();
-        boolean enabled = prefs.getBoolean("overlay_enabled", true);
-        overlayLayer.setVisibility(enabled ? View.VISIBLE : View.GONE);
-
-        float scale = prefs.getInt("overlay_scale", 100) / 100f;
-        baseAlpha = prefs.getInt("overlay_alpha", 70) / 100f;
-
-        int s = Math.round(dp(50) * scale);
-        int gap = Math.round(dp(5) * scale);
-        int bx = dp(18), by = dp(18);
-
-        addKey("▲", "ArrowUp", "ArrowUp", 38, Gravity.BOTTOM | Gravity.START, bx + s + gap, by + (s + gap) * 2, s, false);
-        addKey("▼", "ArrowDown", "ArrowDown", 40, Gravity.BOTTOM | Gravity.START, bx + s + gap, by, s, false);
-        addKey("◀", "ArrowLeft", "ArrowLeft", 37, Gravity.BOTTOM | Gravity.START, bx, by + s + gap, s, false);
-        addKey("▶", "ArrowRight", "ArrowRight", 39, Gravity.BOTTOM | Gravity.START, bx + (s + gap) * 2, by + s + gap, s, false);
-
-        int okS = Math.round(dp(62) * scale);
-        int subS = Math.round(dp(50) * scale);
-        addKey("OK", "z", "KeyZ", 90, Gravity.BOTTOM | Gravity.END, dp(18), dp(18), okS, true);
-        addKey("ESC", "Escape", "Escape", 27, Gravity.BOTTOM | Gravity.END, dp(18) + okS + dp(12), dp(22), subS, false);
-        addKey("RUN", "Shift", "ShiftLeft", 16, Gravity.BOTTOM | Gravity.END, dp(22), dp(18) + okS + dp(12), subS, false);
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private void addKey(String label, String key, String code, int kc, int grav, int mx, int my, int size, boolean accent) {
-        TextView btn = makeBtn(label, accent);
-        btn.setAlpha(baseAlpha);
-        btn.setOnTouchListener((v, ev) -> {
-            int act = ev.getActionMasked();
-            if (act == MotionEvent.ACTION_DOWN) {
-                v.setAlpha(1f);
-                v.setScaleX(0.93f); v.setScaleY(0.93f);
-                sendKey(key, code, kc, true);
-                return true;
-            }
-            if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
-                v.setAlpha(baseAlpha);
-                v.setScaleX(1f); v.setScaleY(1f);
-                sendKey(key, code, kc, false);
-                return true;
-            }
-            return false;
-        });
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size);
-        lp.gravity = grav;
-        if ((grav & Gravity.END) == Gravity.END) lp.setMargins(0, 0, mx, my);
-        else lp.setMargins(mx, 0, 0, my);
-        overlayLayer.addView(btn, lp);
-    }
-
-    private TextView makeBtn(String text, boolean accent) {
-        TextView tv = new TextView(this);
-        tv.setText(text);
-        tv.setTextColor(cText);
-        tv.setTextSize(13);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setGravity(Gravity.CENTER);
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(accent ? cAccentBg : cBtnBg);
-        gd.setCornerRadius(dp(12));
-        gd.setStroke(dp(1) + 1, accent ? cAccentStroke : cBtnStroke);
-        tv.setBackground(gd);
-        return tv;
-    }
-
     private void showGameMenu() {
+        overlay.releaseAll();
+        final Dialog[] dlgRef = new Dialog[1];
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(14), dp(20), dp(8));
 
-        CheckBox cbShow = new CheckBox(this);
-        cbShow.setText("Показывать сенсорные кнопки");
-        cbShow.setChecked(prefs.getBoolean("overlay_enabled", true));
+        final String[] stickMode = {prefs.getString("stick_mode", "floating")};
+        Button stickBtn = ui.button("dpad".equals(stickMode[0]) ? "Режим: Крестовина  ↻" : "Режим: Плавающий стик  ↻", false);
+        stickBtn.setOnClickListener(v -> {
+            stickMode[0] = "dpad".equals(stickMode[0]) ? "floating" : "dpad";
+            stickBtn.setText("dpad".equals(stickMode[0]) ? "Режим: Крестовина  ↻" : "Режим: Плавающий стик  ↻");
+        });
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(-1, ui.dp(38));
+        sbLp.setMargins(0, 0, 0, ui.dp(8));
+        box.addView(stickBtn, sbLp);
+
+        CheckBox cbShow = ui.checkBox("Показывать сенсорные кнопки", prefs.getBoolean("overlay_enabled", true));
+        CheckBox cbDt = ui.checkBox("Двойной тап по стику = бег", prefs.getBoolean("double_tap_run", true));
         box.addView(cbShow);
+        box.addView(cbDt);
 
         int initScale = prefs.getInt("overlay_scale", 100);
-        TextView lblScale = new TextView(this);
-        lblScale.setText("Размер кнопок: " + initScale + "%");
-        lblScale.setPadding(0, dp(8), 0, 0);
+        TextView lblScale = ui.label("Размер кнопок: " + initScale + "%", 12, false, ui.dimText);
+        lblScale.setPadding(0, ui.dp(8), 0, 0);
         box.addView(lblScale);
-
-        SeekBar sbScale = new SeekBar(this);
-        sbScale.setMax(60);
-        sbScale.setProgress(Math.max(0, Math.min(60, initScale - 70)));
+        SeekBar sbScale = ui.seekBar(60, Math.max(0, Math.min(60, initScale - 70)));
         sbScale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean u) { lblScale.setText("Размер кнопок: " + (70 + p) + "%"); }
             @Override public void onStartTrackingTouch(SeekBar s) {}
@@ -256,14 +176,10 @@ public class GameActivity extends Activity {
         box.addView(sbScale);
 
         int initAlpha = prefs.getInt("overlay_alpha", 70);
-        TextView lblAlpha = new TextView(this);
-        lblAlpha.setText("Прозрачность: " + initAlpha + "%");
-        lblAlpha.setPadding(0, dp(8), 0, 0);
+        TextView lblAlpha = ui.label("Прозрачность: " + initAlpha + "%", 12, false, ui.dimText);
+        lblAlpha.setPadding(0, ui.dp(8), 0, 0);
         box.addView(lblAlpha);
-
-        SeekBar sbAlpha = new SeekBar(this);
-        sbAlpha.setMax(75);
-        sbAlpha.setProgress(Math.max(0, Math.min(75, initAlpha - 25)));
+        SeekBar sbAlpha = ui.seekBar(75, Math.max(0, Math.min(75, initAlpha - 25)));
         sbAlpha.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean u) { lblAlpha.setText("Прозрачность: " + (25 + p) + "%"); }
             @Override public void onStartTrackingTouch(SeekBar s) {}
@@ -271,31 +187,49 @@ public class GameActivity extends Activity {
         });
         box.addView(sbAlpha);
 
-        AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle("Меню управления")
-                .setView(box)
-                .setPositiveButton("Применить", (d, w) -> {
-                    prefs.edit()
-                            .putBoolean("overlay_enabled", cbShow.isChecked())
-                            .putInt("overlay_scale", 70 + sbScale.getProgress())
-                            .putInt("overlay_alpha", 25 + sbAlpha.getProgress())
-                            .apply();
-                    rebuildOverlay();
-                    hideSystemUi();
-                })
-                .setNeutralButton("В лаунчер", (d, w) -> finish())
-                .setNegativeButton("Отмена", (d, w) -> hideSystemUi())
-                .create();
-        dlg.setOnDismissListener(d -> hideSystemUi());
-        dlg.show();
+        LinearLayout posRow = new LinearLayout(this);
+        posRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(-1, ui.dp(38));
+        prLp.setMargins(0, ui.dp(10), 0, 0);
+        Button dragBtn = ui.button("Двигать кнопки", false);
+        dragBtn.setOnClickListener(v -> { dlgRef[0].dismiss(); overlay.setEditMode(true); });
+        Button resetBtn = ui.button("Сброс позиций", false);
+        resetBtn.setOnClickListener(v -> {
+            overlay.resetLayout();
+            Toast.makeText(this, "Раскладка сброшена", Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, -1, 1f);
+        l1.setMargins(0, 0, ui.dp(4), 0);
+        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, -1, 1f);
+        l2.setMargins(ui.dp(4), 0, 0, 0);
+        posRow.addView(dragBtn, l1);
+        posRow.addView(resetBtn, l2);
+        box.addView(posRow, prLp);
+
+        Button exitBtn = ui.button("В лаунчер", false);
+        exitBtn.setOnClickListener(v -> { dlgRef[0].dismiss(); finish(); });
+        Button cancelBtn = ui.button("Отмена", false);
+        cancelBtn.setOnClickListener(v -> dlgRef[0].dismiss());
+        Button applyBtn = ui.button("Применить", true);
+        applyBtn.setOnClickListener(v -> {
+            prefs.edit()
+                    .putString("stick_mode", stickMode[0])
+                    .putBoolean("overlay_enabled", cbShow.isChecked())
+                    .putBoolean("double_tap_run", cbDt.isChecked())
+                    .putInt("overlay_scale", 70 + sbScale.getProgress())
+                    .putInt("overlay_alpha", 25 + sbAlpha.getProgress())
+                    .apply();
+            overlay.reloadConfig();
+            dlgRef[0].dismiss();
+        });
+        dlgRef[0] = ui.showDialog("Меню управления", box, exitBtn, cancelBtn, applyBtn);
+        dlgRef[0].setOnDismissListener(d -> hideSystemUi());
     }
 
     private void sendKey(String key, String code, int kc, boolean down) {
         String js = String.format(Locale.US, "window.__tcoaalKey&&window.__tcoaalKey('%s','%s',%d,%b);", key, code, kc, down);
         webView.evaluateJavascript(js, null);
     }
-
-    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     private String guessMime(String path) {
         String p = path.toLowerCase(Locale.US);
@@ -443,7 +377,11 @@ public class GameActivity extends Activity {
         sendKey("Escape", "Escape", 27, true);
         webView.postDelayed(() -> sendKey("Escape", "Escape", 27, false), 80);
     }
-    @Override protected void onPause() { super.onPause(); if (webView != null) webView.onPause(); }
+    @Override protected void onPause() {
+        super.onPause();
+        if (overlay != null) overlay.releaseAll();
+        if (webView != null) webView.onPause();
+    }
     @Override protected void onResume() { super.onResume(); hideSystemUi(); if (webView != null) webView.onResume(); }
     @Override protected void onDestroy() { if (webView != null) webView.destroy(); super.onDestroy(); }
 
